@@ -124,11 +124,11 @@ const CONFIG: StrategyConfig = {
   scoutMaxCount: 28,
 
   capSafetyBps: 93n,
-  stage1PctEq: 0.06,
+  stage1PctEq: 0.04,
   stage2ProofMult: 1.08,
-  stage2PctEq: 0.90,
-  maxTotalPctEq: 0.92,
-  cashReservePct: 0.07,
+  stage2PctEq: 0.92,
+  maxTotalPctEq: 0.94,
+  cashReservePct: 0.06,
   ladderMinMult: 0.98,
   ladderMaxMult: 1.60,
   ladderMaxRqSol: 72,
@@ -349,6 +349,7 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
       const safeMaxBuy = (coin: CoinTrack): bigint => {
         if (coin.complete) return 0n;
         const eff = applyOffset(coin.rec, coin.off);
+        if (eff.rt <= 0n) return 0n;
         const capBps = BigInt(state.hello.caps.max_order_bps_of_real_reserve);
         const useBps = cfg.capSafetyBps < capBps ? cfg.capSafetyBps : capBps;
         return (eff.rq * useBps) / BPS;
