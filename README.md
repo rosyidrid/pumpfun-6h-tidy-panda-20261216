@@ -8,11 +8,14 @@ Deterministic Pump.fun bonding-curve trading bot built for the `agent-fun/replay
 
 ## Strategy Overview
 
-- **Exact Recorded Reserve & Offset State:** Separates raw chain `TradeEvent` bonding-curve reserves from the bot's own cumulative `BotOffset` (updated strictly from filled orders) and mirrors `offsetReserves` in exact `BigInt` arithmetic, avoiding mark/event price oscillation and keeping every buy inside a 93 bps reserve-cap safety margin for strong 2x-fee resilience.
-- **Anti-Bundle Organic Crowd Gate:** Filters out slot-0 Jito-bundled launches (`s0Buyers <= 10`) and enters core positions when real SOL reserves (`>= 25 SOL`), post-launch unique buyer breadth (`>= 120`), and live 60-slot unique buyer velocity (`>= 30`) confirm organic retail demand.
-- **Two-Stage Velocity-Gated Pyramid:** Opens a small initial probe (`6%` equity) and unlocks full cap-paced laddering (`90%` equity cap) only after breakout confirmation (`+8%` above entry) while fresh 30-slot unique buyers keep arriving (`nb30 >= 19`).
-- **Staged Profit Harvesting & Reserve-Boundary Execution:** Protects gains with staged partial banks, breakeven floor, trailing stops, proactive chunked harvesting when bot inventory exceeds remaining curve tokens near high reserves, and pre-graduation chunked exits.
-- **Non-Interfering Organic Breadth Scout:** Allocates micro-probes (`0.012 SOL`, capped count) when spare slots exist on clean early curves to maintain healthy coin breadth over shorter 6-hour live windows without interfering with core entries.
+- **Exact Recorded Reserve & Offset State:** Separates raw chain `TradeEvent` bonding-curve reserves from the bot's own cumulative `BotOffset` (updated strictly from filled orders) and mirrors `offsetReserves` in exact `BigInt` arithmetic, avoiding mark/event price oscillation and keeping every buy inside a 93 bps reserve-cap safety margin for high 2x-fee retention.
+- **Four Strictly-Causal Entry Engines:**
+  1. **Organic Crowd Breakout (`core`):** Enters when real SOL reserves (`25..65 SOL`), post-launch unique buyer breadth (`>= 120`), and live 60-slot unique buyer velocity (`>= 30`) confirm organic demand on clean curves (`s0Buyers <= 10`) or bundled curves whose creator has already exited `>= 90%` of their peak balance.
+  2. **Active-Crowd CTO (`cto`):** Enters when a token's creator (`rq 15..58 SOL`, `postBuyers >= 50`) or slot-0 buyer cohort (`rq 18..58 SOL`, `postBuyers >= 60`) liquidates `>= 90%` of its peak token inventory while live 60-slot organic buyer velocity (`>= 25`) absorbs the overhang.
+  3. **Whale-Dump Absorption Bounce (`dip`):** Enters on established curves (`rq 20..62 SOL`, `postBuyers >= 80`) when a heavy 5-slot sell shock (`>= 6.0 SOL`) is immediately absorbed by clean green buying (`>= 2.0 SOL` buy vs `< 0.5 SOL` sell in the signal slot).
+  4. **Non-Interfering Breadth Scout (`scout`):** Allocates micro-probes (`0.012 SOL`, capped count) only when `>= 3` slots remain free to preserve distinct-mint breadth across shorter 6-hour live windows.
+- **Adaptive Velocity-Gated Pyramid:** Opens a small initial probe (`6%` equity; `5%` for dip bounces) and unlocks cap-paced laddering (up to `98%` equity cap) after breakout proof (`+8%`) while fresh 30-slot or 60-slot unique buyers continue arriving, with controlled fresh-high extension (`recPrice >= 0.97 * bestRecPrice`).
+- **Reserve-Boundary Harvesting & 3-Batch Pre-Migration TWAP Exit:** Protects capital with drawdown risk scaling, stage-dependent stops, breakeven floor, adaptive trailing stops, reserve-boundary inventory harvesting above `60 SOL` reserves, and a 3-batch pre-migration TWAP exit (`1/3 -> 1/2 -> remainder`) starting at `72 SOL` real reserves.
 
 ## Run it
 
