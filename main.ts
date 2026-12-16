@@ -45,6 +45,7 @@ interface CoinTrack {
   scoutEntries: number;
   stage: number; // 0 = scout, 1 = core probe, 2 = proved runner
   pendingMode: 'none' | 'scout' | 'core';
+  gradExiting: boolean;
 }
 
 interface StrategyConfig {
@@ -95,6 +96,7 @@ interface StrategyConfig {
   bank3Frac: number;
   gradExitRqSol: number;
   rtHarvestRqSol: number;
+  rtHarvestRatio: number;
   rtHarvestMinValRatio: number;
   sellChunks: number;
   maxHoldSlots: number;
@@ -126,12 +128,12 @@ const CONFIG: StrategyConfig = {
   capSafetyBps: 93n,
   stage1PctEq: 0.04,
   stage2ProofMult: 1.08,
-  stage2PctEq: 0.92,
-  maxTotalPctEq: 0.94,
-  cashReservePct: 0.06,
+  stage2PctEq: 0.94,
+  maxTotalPctEq: 0.95,
+  cashReservePct: 0.04,
   ladderMinMult: 0.98,
   ladderMaxMult: 1.60,
-  ladderMaxRqSol: 72,
+  ladderMaxRqSol: 70,
   ladderMinNewBuyers30: 19,
 
   slStage1Pct: 0.24,
@@ -148,8 +150,9 @@ const CONFIG: StrategyConfig = {
   bank2Frac: 0.35,
   bank3Gain: 2.60,
   bank3Frac: 0.35,
-  gradExitRqSol: 78,
+  gradExitRqSol: 71,
   rtHarvestRqSol: 60,
+  rtHarvestRatio: 0.90,
   rtHarvestMinValRatio: 1.25,
   sellChunks: 16,
   maxHoldSlots: 1200,
@@ -262,6 +265,7 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
             coin.bankStage = 0;
             coin.adds = 0;
             coin.lastAddSlot = slot;
+            coin.gradExiting = false;
           }
         } else {
           if (quoteLam > 0n) {
@@ -270,6 +274,7 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
           }
           if (!state.positions.has(fill.mint)) {
             coin.stage = 1;
+            coin.gradExiting = false;
           }
         }
       }
@@ -306,6 +311,7 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
             scoutEntries: 0,
             stage: 1,
             pendingMode: 'none',
+            gradExiting: false,
           });
         } else if (ev.event === 'TradeEvent') {
           const coin = coins.get(ev.mint);
@@ -426,6 +432,7 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
           coin.entryRq = recRqSol;
           coin.bestRecPrice = recPrice;
           coin.bankStage = 0;
+          coin.gradExiting = false;
         }
         if (coin.stage === 1 && recMult >= cfg.stage2ProofMult) {
           coin.stage = 2;
@@ -446,21 +453,27 @@ export function createStrategy(cfg: StrategyConfig = CONFIG): Bot {
           continue;
         }
 
-        // Pre-graduation chunked exit near curve completion
-        if (cfg.gradExitRqSol > 0 && recRqSol >= cfg.gradExitRqSol) {
-          emitSell(mint, pos.token_amount, 10_000, cfg.sellChunks);
+        // Pre-migration wall chunked exit (2-batch TWAP when inventory >> remaining real tokens)
+        if (coin.gradExiting || (cfg.gradExitRqSol > 0 && recRqSol >= cfg.gradExitRqSol)) {
+          if (!coin.gradExiting && coin.off.t > coin.rec.rt * 2n && recRqSol < 77) {
+            coin.gradExiting = true;
+            emitSell(mint, pos.token_amount / 2n, 10_000, cfg.sellChunks);
+          } else {
+            emitSell(mint, pos.token_amount, 10_000, cfg.sellChunks);
+          }
           continue;
         }
 
-        // Reserve-boundary inventory harvest when bot token offset exceeds remaining real tokens
+        // Proactive reserve-boundary inventory harvest as bot offset approaches remaining real tokens
         if (
           cfg.rtHarvestRqSol > 0 &&
           recRqSol >= cfg.rtHarvestRqSol &&
-          coin.off.t > coin.rec.rt &&
+          Number(coin.off.t) > Number(coin.rec.rt) * cfg.rtHarvestRatio &&
           valRatio >= cfg.rtHarvestMinValRatio &&
           !hasPending(mint, 'buy')
         ) {
-          const excess = coin.off.t - coin.rec.rt;
+          const thresh = BigInt(Math.floor(Number(coin.rec.rt) * cfg.rtHarvestRatio));
+          const excess = coin.off.t - thresh;
           const sellAmt = excess < pos.token_amount ? excess : pos.token_amount;
           if (sellAmt > pos.token_amount / 8n) {
             emitSell(mint, sellAmt, 5000, cfg.sellChunks);
